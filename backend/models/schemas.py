@@ -5,7 +5,7 @@ from typing import Optional, List, Union
 class AnalyzeRequest(BaseModel):
     job_description: str
     resume_text: str
-    model: str = "llama-3.3-70b-versatile"
+    model: str = "openai/gpt-oss-120b"
     depth: str = "Standard"
     temperature: float = 0.1
 

@@ -64,7 +64,7 @@ Remember:
 
 def run_analysis(job_description: str, resume_text: str, model: str, depth: str, temperature: float) -> dict:
     """Call Groq LLM and parse the structured analysis result."""
-    llm = ChatGroq(api_key=GROQ_API_KEY, model=model or "llama-3.3-70b-versatile", temperature=temperature)
+    llm = ChatGroq(api_key=GROQ_API_KEY, model=model or "openai/gpt-oss-120b", temperature=temperature)
 
     human_msg = HumanMessage(content=_PROMPT.format(
         job_description=job_description,
