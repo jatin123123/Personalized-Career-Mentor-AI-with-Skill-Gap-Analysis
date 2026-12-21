@@ -1,75 +1,54 @@
 <!DOCTYPE html>
-<!-- Run this file in your browser to auto-download all 3 PNG icons for the extension -->
-<html>
-<head><title>Generate Icons</title></head>
+<!-- Open in a browser to download icon16.png, icon48.png, and icon128.png matching the Resume Matcher v2 design -->
+<html lang="en">
+<head><meta charset="UTF-8" /><title>Generate Icons — Resume Matcher</title></head>
 <body>
 <script>
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+  ctx.closePath();
+}
+
 function drawIcon(size) {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d');
 
-  // Background gradient
-  const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0,   '#635bff');
-  grad.addColorStop(0.5, '#9b59ff');
-  grad.addColorStop(1,   '#e040fb');
-  const r = size * 0.22;
-  ctx.beginPath();
-  ctx.moveTo(r, 0);
-  ctx.lineTo(size - r, 0);
-  ctx.quadraticCurveTo(size, 0, size, r);
-  ctx.lineTo(size, size - r);
-  ctx.quadraticCurveTo(size, size, size - r, size);
-  ctx.lineTo(r, size);
-  ctx.quadraticCurveTo(0, size, 0, size - r);
-  ctx.lineTo(0, r);
-  ctx.quadraticCurveTo(0, 0, r, 0);
-  ctx.closePath();
-  ctx.fillStyle = grad;
+  // Rich ink rounded square
+  roundRect(ctx, size * 0.04, size * 0.04, size * 0.92, size * 0.92, size * 0.2);
+  ctx.fillStyle = '#0a0d14';
   ctx.fill();
 
-  // White document icon
-  const p = size * 0.18;
-  const w = size - p * 2;
-  const h = w * 1.25;
-  const top = (size - h) / 2;
-  const fold = w * 0.3;
-  ctx.beginPath();
-  ctx.moveTo(p, top);
-  ctx.lineTo(p + w - fold, top);
-  ctx.lineTo(p + w, top + fold);
-  ctx.lineTo(p + w, top + h);
-  ctx.lineTo(p, top + h);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(255,255,255,0.95)';
+  // White document glyph
+  roundRect(ctx, size * 0.26, size * 0.21, size * 0.48, size * 0.58, size * 0.05);
+  ctx.fillStyle = '#ffffff';
   ctx.fill();
 
-  // Fold corner
-  ctx.beginPath();
-  ctx.moveTo(p + w - fold, top);
-  ctx.lineTo(p + w - fold, top + fold);
-  ctx.lineTo(p + w, top + fold);
-  ctx.closePath();
-  ctx.fillStyle = 'rgba(99,91,255,0.4)';
+  // Electric blue header bar
+  roundRect(ctx, size * 0.34, size * 0.335, size * 0.2, size * 0.05, size * 0.015);
+  ctx.fillStyle = '#2563eb';
   ctx.fill();
 
-  // Text lines
-  ctx.fillStyle = 'rgba(99,91,255,0.7)';
-  const lh = h * 0.12;
-  const lp = p + w * 0.12;
-  const lw = w * 0.6;
-  [0.42, 0.57, 0.72, 0.85].forEach(pct => {
-    const y = top + h * pct;
-    ctx.beginPath();
-    ctx.roundRect(lp, y, lw * (pct < 0.8 ? 1 : 0.65), lh * 0.6, 2);
-    ctx.fill();
-  });
+  // Hairline content lines
+  ctx.fillStyle = '#e2e8f0';
+  roundRect(ctx, size * 0.34, size * 0.45, size * 0.3, size * 0.042, size * 0.01);
+  ctx.fill();
+  roundRect(ctx, size * 0.34, size * 0.54, size * 0.3, size * 0.042, size * 0.01);
+  ctx.fill();
+  roundRect(ctx, size * 0.34, size * 0.63, size * 0.22, size * 0.042, size * 0.01);
+  ctx.fill();
+
+  // Electric blue indicator dot
+  ctx.beginPath();
+  ctx.arc(size * 0.72, size * 0.28, size * 0.075, 0, Math.PI * 2);
+  ctx.fillStyle = '#2563eb';
+  ctx.fill();
 
   return canvas;
 }
 
-[16, 48, 128].forEach(size => {
+[16, 48, 128].forEach((size) => {
   const canvas = drawIcon(size);
   const a = document.createElement('a');
   a.download = `icon${size}.png`;
@@ -77,7 +56,7 @@ function drawIcon(size) {
   a.click();
 });
 
-document.body.innerHTML = '<h2 style="font-family:sans-serif;padding:20px">✅ Icons downloaded! Place icon16.png, icon48.png, icon128.png inside the <code>extension/icons/</code> folder.</h2>';
+document.body.innerHTML = '<p style="font-family:Inter,system-ui,sans-serif;padding:24px;color:#0a0d14;">Icons downloaded. Place <code>icon16.png</code>, <code>icon48.png</code>, and <code>icon128.png</code> inside <code>extension/icons/</code>.</p>';
 </script>
 </body>
 </html>

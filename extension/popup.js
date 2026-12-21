@@ -1,25 +1,44 @@
 const API_DEFAULT = 'https://career-mentor-api-jatin.azurewebsites.net';
+const API_LOCAL = 'http://localhost:8001';
+const WEB_DEFAULT = 'https://career-mentor-ai.vercel.app';
+const WEB_LOCAL = 'http://localhost:3000';
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
 
-// ── Helpers ────────────────────────────────────────────────────
+// Locked engine — matches backend and web application
+const LOCKED_MODEL = 'openai/gpt-oss-120b';
+const LOCKED_DEPTH = 'Comprehensive';
+
 const $ = (id) => document.getElementById(id);
+
 const parseList = (v) => {
   if (!v) return [];
-  if (Array.isArray(v)) return v.map(String).filter(Boolean);
+  if (Array.isArray(v)) return v.map(String).map((s) => s.trim()).filter(Boolean);
   if (typeof v === 'string') {
     const trimmed = v.trim();
     if (trimmed.startsWith('[') && trimmed.endsWith(']')) {
       try {
         const parsed = JSON.parse(trimmed);
-        if (Array.isArray(parsed)) return parsed.map(String).filter(Boolean);
-      } catch (e) {}
+        if (Array.isArray(parsed)) return parsed.map(String).map((s) => s.trim()).filter(Boolean);
+      } catch {}
     }
-    return trimmed.split(',').map(s => s.trim()).filter(s => s.length > 1);
+    return trimmed.split(',').map((s) => s.trim()).filter((s) => s.length > 1);
   }
   return [];
 };
 
+const normalizeUrl = (raw, fallback) => {
+  const cleaned = String(raw || '').trim().replace(/\/+$/, '');
+  return cleaned || fallback;
+};
+
+let lastResult = null;
+let currentJobData = null;
+let loaderTimer = null;
+let loaderStepTimers = [];
+let toastTimer = null;
+
 // ══════════════════════════════════════════════════════════════
-// TAB SWITCHING with sliding indicator
+// TAB SWITCHING (sliding blue underline matching website)
 // ══════════════════════════════════════════════════════════════
 const tabBar = $('tabBar');
 const tabIndicator = $('tabIndicator');
@@ -34,115 +53,92 @@ function positionIndicator(tab) {
 }
 
 function switchTab(tabKey) {
-  allTabs.forEach(t => t.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(p => p.classList.remove('active'));
+  allTabs.forEach((t) => {
+    const active = t.dataset.tab === tabKey;
+    t.classList.toggle('active', active);
+    t.setAttribute('aria-selected', String(active));
+  });
+  document.querySelectorAll('.tab-content').forEach((p) => p.classList.remove('active'));
 
   const targetTab = document.querySelector(`[data-tab="${tabKey}"]`);
   const targetPanel = $('panel' + tabKey.charAt(0).toUpperCase() + tabKey.slice(1));
-
   if (targetTab && targetPanel) {
-    targetTab.classList.add('active');
     targetPanel.classList.add('active');
     positionIndicator(targetTab);
   }
 }
 
-allTabs.forEach(btn => {
-  btn.addEventListener('click', () => {
-    switchTab(btn.dataset.tab);
-  });
+allTabs.forEach((btn) => {
+  btn.addEventListener('click', () => switchTab(btn.dataset.tab));
 });
 
-// Init indicator position
+$('resumeQuickPill').addEventListener('click', () => switchTab('resume'));
+
 window.addEventListener('load', () => {
   const activeTab = document.querySelector('.tab.active');
   if (activeTab) positionIndicator(activeTab);
 });
 
 // ══════════════════════════════════════════════════════════════
-// RIPPLE EFFECT for primary buttons
+// ONBOARDING GUIDE (minimal crisp SVG icons, zero emoji)
 // ══════════════════════════════════════════════════════════════
-document.querySelectorAll('.btn-primary').forEach(btn => {
-  btn.addEventListener('mousedown', (e) => {
-    if (btn.disabled) return;
-    const ripple = document.createElement('span');
-    ripple.classList.add('ripple');
-    const rect = btn.getBoundingClientRect();
-    const size = Math.max(rect.width, rect.height);
-    ripple.style.width = ripple.style.height = size + 'px';
-    ripple.style.left = (e.clientX - rect.left - size / 2) + 'px';
-    ripple.style.top = (e.clientY - rect.top - size / 2) + 'px';
-    btn.appendChild(ripple);
-    ripple.addEventListener('animationend', () => ripple.remove());
-  });
-});
-
-// ══════════════════════════════════════════════════════════════
-// ONBOARDING GUIDE
-// ══════════════════════════════════════════════════════════════
-const onboardingSteps = [
+const ONBOARDING_STEPS = [
   {
-    icon: '📄',
-    title: 'Upload Your Resume',
-    desc: 'Go to the "My Resume" tab and upload your PDF. Your resume is stored locally in Chrome — it never leaves your machine.',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>',
+    title: 'Upload your resume once',
+    desc: 'Open the Resume tab and upload your PDF (up to 10 MB). It is saved locally in Chrome storage and reused for every job.',
   },
   {
-    icon: '🔍',
-    title: 'Browse LinkedIn Jobs',
-    desc: 'Navigate to any LinkedIn job posting. The extension auto-detects job pages and scrapes the description for you.',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>',
+    title: 'Open any LinkedIn job',
+    desc: 'Browse linkedin.com/jobs. A blue dot lights up on the extension icon when a posting is detected.',
   },
   {
-    icon: '✨',
-    title: 'Click Analyze',
-    desc: 'Hit the "Analyze This Job" button. Our AI compares your resume against the job requirements in seconds.',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9 12l2 2 4-4"/></svg>',
+    title: 'Run Full Audit',
+    desc: 'Every scan runs exclusively on GPT-OSS 120B in Full Audit mode for accurate skill-gap detection and role-specific guidance.',
   },
   {
-    icon: '📊',
-    title: 'Get Your Results',
-    desc: 'See your match score, matched & missing skills, and personalized recommendations to close skill gaps.',
+    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="7 7 17 7 17 17"/></svg>',
+    title: 'Copy gaps or open Full App',
+    desc: 'Click any skill pill to copy it, copy a Markdown summary, or jump to the full web app for curated playlists and PDF export.',
   },
 ];
 
 let obStep = 0;
 
 function renderOnboardingStep() {
-  const step = onboardingSteps[obStep];
-  $('obIcon').textContent = step.icon;
-  $('obStepLabel').textContent = `Step ${obStep + 1} of ${onboardingSteps.length}`;
+  const step = ONBOARDING_STEPS[obStep];
+  $('obStepLabel').textContent = `0${obStep + 1} / 0${ONBOARDING_STEPS.length}`;
+  $('obIcon').innerHTML = step.icon;
   $('obTitle').textContent = step.title;
   $('obDesc').textContent = step.desc;
 
-  // Update dots
-  const dots = $('obDots').children;
-  for (let i = 0; i < dots.length; i++) {
-    dots[i].classList.toggle('active', i === obStep);
+  const bars = $('obDots').children;
+  for (let i = 0; i < bars.length; i++) {
+    bars[i].classList.toggle('active', i <= obStep);
   }
 
-  // Update button text
-  $('obNext').textContent = obStep === onboardingSteps.length - 1 ? 'Get Started ✓' : 'Next →';
-  $('obSkip').textContent = obStep === onboardingSteps.length - 1 ? 'Close' : 'Skip';
+  $('obNext').textContent = obStep === ONBOARDING_STEPS.length - 1 ? 'Done' : 'Next';
+  $('obSkip').textContent = obStep === ONBOARDING_STEPS.length - 1 ? 'Close' : 'Skip';
 }
 
 function showOnboarding() {
   obStep = 0;
   renderOnboardingStep();
-  const overlay = $('onboardingOverlay');
-  overlay.hidden = false;
-  overlay.classList.remove('hiding');
+  $('onboardingOverlay').hidden = false;
 }
 
 function hideOnboarding() {
-  const overlay = $('onboardingOverlay');
-  overlay.classList.add('hiding');
-  setTimeout(() => {
-    overlay.hidden = true;
-    overlay.classList.remove('hiding');
-  }, 250);
-  chrome.storage.local.set({ onboardingSeen: true });
+  $('onboardingOverlay').hidden = true;
+  chrome.storage.local.set({ onboardingSeen: true }).catch(() => {});
 }
 
+$('btnHowTo').addEventListener('click', showOnboarding);
+$('obClose').addEventListener('click', hideOnboarding);
+$('obSkip').addEventListener('click', hideOnboarding);
 $('obNext').addEventListener('click', () => {
-  if (obStep < onboardingSteps.length - 1) {
+  if (obStep < ONBOARDING_STEPS.length - 1) {
     obStep++;
     renderOnboardingStep();
   } else {
@@ -150,120 +146,200 @@ $('obNext').addEventListener('click', () => {
   }
 });
 
-$('obSkip').addEventListener('click', hideOnboarding);
-$('obClose').addEventListener('click', hideOnboarding);
-
-// "Guide" button in header opens the guide
-$('btnHowTo').addEventListener('click', showOnboarding);
+// Close modal on backdrop click
+$('onboardingOverlay').addEventListener('click', (e) => {
+  if (e.target === $('onboardingOverlay')) hideOnboarding();
+});
 
 // ══════════════════════════════════════════════════════════════
-// SETTINGS
+// SETTINGS (URL config + live Test button; engine locked)
 // ══════════════════════════════════════════════════════════════
 async function loadSettings() {
   try {
-    const s = await chrome.storage.local.get(['apiUrl', 'model', 'depth']);
+    // Clean up any legacy model/depth overrides from v1.x
+    await chrome.storage.local.remove(['model', 'depth']);
+    const s = await chrome.storage.local.get(['apiUrl', 'webUrl']);
     $('inputApiUrl').value = s.apiUrl || API_DEFAULT;
-    $('inputModel').value  = s.model  || 'llama-3.3-70b-versatile';
-    $('inputDepth').value  = s.depth  || 'Standard';
+    $('inputWebUrl').value = s.webUrl || WEB_DEFAULT;
   } catch (e) {
-    console.error('Failed to load settings:', e);
+    $('inputApiUrl').value = API_DEFAULT;
+    $('inputWebUrl').value = WEB_DEFAULT;
   }
 }
 
+$('btnPresetCloud').addEventListener('click', () => {
+  $('inputApiUrl').value = API_DEFAULT;
+  setApiHint('Cloud endpoint selected. Click Save or Test.', '');
+});
+
+$('btnPresetLocal').addEventListener('click', () => {
+  $('inputApiUrl').value = API_LOCAL;
+  setApiHint('Local endpoint selected. Click Save or Test.', '');
+});
+
+$('btnWebLocal').addEventListener('click', () => {
+  $('inputWebUrl').value = WEB_LOCAL;
+});
+
+function setApiHint(msg, mode) {
+  const el = $('apiTestStatus');
+  el.textContent = msg;
+  el.className = 'field-hint' + (mode ? ' ' + mode : '');
+}
+
+$('btnTestApi').addEventListener('click', async () => {
+  const url = normalizeUrl($('inputApiUrl').value, API_DEFAULT);
+  setApiHint('Checking connection…', '');
+  $('btnTestApi').disabled = true;
+  try {
+    const controller = new AbortController();
+    const t = setTimeout(() => controller.abort(), 5000);
+    const res = await fetch(`${url}/`, { signal: controller.signal });
+    clearTimeout(t);
+    if (res.ok) {
+      setApiHint('Connected — backend API is online.', 'ok');
+    } else {
+      setApiHint(`Server responded with HTTP ${res.status}.`, 'err');
+    }
+  } catch {
+    setApiHint('Could not reach backend at that URL.', 'err');
+  } finally {
+    $('btnTestApi').disabled = false;
+  }
+});
+
 $('btnSaveSettings').addEventListener('click', async () => {
-  await chrome.storage.local.set({
-    apiUrl: $('inputApiUrl').value.trim() || API_DEFAULT,
-    model:  $('inputModel').value,
-    depth:  $('inputDepth').value,
-  });
-  showToast('Settings saved!', 'success');
+  const apiUrl = normalizeUrl($('inputApiUrl').value, API_DEFAULT);
+  const webUrl = normalizeUrl($('inputWebUrl').value, WEB_DEFAULT);
+  $('inputApiUrl').value = apiUrl;
+  $('inputWebUrl').value = webUrl;
+
+  await chrome.storage.local.set({ apiUrl, webUrl });
   $('settingsSaved').hidden = false;
+  showToast('Settings saved');
   setTimeout(() => { $('settingsSaved').hidden = true; }, 2000);
 });
 
 // ══════════════════════════════════════════════════════════════
-// RESUME STORAGE
+// RESUME VAULT
 // ══════════════════════════════════════════════════════════════
 async function loadResumeStatus() {
   try {
     const { resumeText, resumeName } = await chrome.storage.local.get(['resumeText', 'resumeName']);
-    const status = $('resumeStatus');
+    const card = $('resumeStatus');
+    const quickPill = $('resumeQuickPill');
+    const dot = $('resumeTabDot');
+
     if (resumeText) {
-      status.classList.add('has-resume');
-      $('resumeStatusText').textContent = 'Saved: ' + (resumeName || 'Resume.pdf') + ' (' + resumeText.length.toLocaleString() + ' chars)';
+      const name = resumeName || 'Resume.pdf';
+      const words = resumeText.trim() ? resumeText.trim().split(/\s+/).length : 0;
+      card.classList.add('has-resume');
+      $('resumeStatusTitle').textContent = name;
+      $('resumeStatusText').textContent = `${words.toLocaleString()} words · ${resumeText.length.toLocaleString()} characters saved`;
       $('btnClearResume').hidden = false;
+      dot.hidden = false;
+
+      quickPill.textContent = name;
+      quickPill.title = `Saved resume: ${name}`;
+      quickPill.classList.add('ready');
     } else {
-      status.classList.remove('has-resume');
-      $('resumeStatusText').textContent = 'No resume saved yet. Upload a PDF below.';
+      card.classList.remove('has-resume');
+      $('resumeStatusTitle').textContent = 'No resume saved';
+      $('resumeStatusText').textContent = 'Upload a PDF resume once to reuse on every LinkedIn job.';
       $('btnClearResume').hidden = true;
+      dot.hidden = true;
+
+      quickPill.textContent = 'Upload resume';
+      quickPill.title = 'Click to upload your PDF resume';
+      quickPill.classList.remove('ready');
     }
   } catch (e) {
     console.error('Failed to load resume status:', e);
   }
 }
 
-// Drop zone
 const dz = $('dropZone');
 dz.addEventListener('click', () => $('fileInput').click());
-dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragover'); });
 dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
-dz.addEventListener('drop', e => { e.preventDefault(); dz.classList.remove('dragover'); handleFile(e.dataTransfer.files[0]); });
-$('fileInput').addEventListener('change', e => handleFile(e.target.files[0]));
+dz.addEventListener('drop', (e) => {
+  e.preventDefault();
+  dz.classList.remove('dragover');
+  handleFile(e.dataTransfer.files[0]);
+});
+$('fileInput').addEventListener('change', (e) => {
+  handleFile(e.target.files[0]);
+  e.target.value = '';
+});
 
 async function handleFile(file) {
-  if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
-    showError('uploadError', 'Only PDF files are supported.');
+  if (!file) return;
+  if (!file.name.toLowerCase().endsWith('.pdf')) {
+    showError('uploadError', 'Only PDF files (.pdf) are supported.');
     return;
   }
+  if (file.size > MAX_PDF_BYTES) {
+    showError('uploadError', 'PDF exceeds the 10 MB size limit.');
+    return;
+  }
+
   $('uploadError').hidden = true;
   $('uploadSuccess').hidden = true;
   $('uploadProgress').hidden = false;
-  $('progressFill').style.width = '10%';
+  $('progressFill').style.width = '12%';
 
-  let pct = 10;
+  let pct = 12;
   const timer = setInterval(() => {
-    pct = Math.min(pct + 15, 85);
+    pct = Math.min(pct + 14, 86);
     $('progressFill').style.width = pct + '%';
   }, 120);
 
   const { apiUrl } = await chrome.storage.local.get('apiUrl');
+  const baseUrl = normalizeUrl(apiUrl, API_DEFAULT);
   const form = new FormData();
   form.append('file', file);
-  try {
-    const res = await fetch((apiUrl || API_DEFAULT) + '/api/upload-resume', { method: 'POST', body: form });
-    const data = await res.json();
-    clearInterval(timer);
-    $('progressFill').style.width = '100%';
 
-    if (data.success) {
+  try {
+    const res = await fetch(`${baseUrl}/api/upload-resume`, { method: 'POST', body: form });
+    const data = await res.json().catch(() => null);
+    clearInterval(timer);
+
+    if (res.ok && data?.success && data?.text) {
+      $('progressFill').style.width = '100%';
       await chrome.storage.local.set({ resumeText: data.text, resumeName: file.name });
-      $('uploadSuccess').textContent = 'Extracted ' + data.char_count.toLocaleString() + ' chars from "' + file.name + '"';
+      $('uploadSuccess').textContent = `Extracted ${Number(data.char_count || data.text.length).toLocaleString()} characters from "${file.name}".`;
       $('uploadSuccess').hidden = false;
-      showToast('Resume saved successfully!', 'success');
-      setTimeout(() => { $('uploadProgress').hidden = true; }, 600);
+      showToast('Resume saved');
+      setTimeout(() => { $('uploadProgress').hidden = true; }, 500);
       await loadResumeStatus();
     } else {
-      showError('uploadError', data.error || 'Could not extract text from PDF.');
       $('uploadProgress').hidden = true;
+      showError('uploadError', data?.error || data?.detail || `Upload failed (HTTP ${res.status}).`);
     }
-  } catch (err) {
+  } catch {
     clearInterval(timer);
-    showError('uploadError', 'Upload failed. Could not reach the backend server. Please try again.');
     $('uploadProgress').hidden = true;
+    showError('uploadError', `Could not reach backend at ${baseUrl}.`);
   }
 }
 
 $('btnClearResume').addEventListener('click', async () => {
   await chrome.storage.local.remove(['resumeText', 'resumeName']);
   $('uploadSuccess').hidden = true;
-  showToast('Resume removed', 'success');
+  showToast('Resume removed');
   await loadResumeStatus();
 });
 
 // ══════════════════════════════════════════════════════════════
-// JOB DETECTION (LinkedIn)
+// LINKEDIN JOB DETECTION
 // ══════════════════════════════════════════════════════════════
-let currentJobData = null;
+$('btnRefreshJob').addEventListener('click', async () => {
+  const btn = $('btnRefreshJob');
+  btn.classList.remove('spinning');
+  void btn.offsetWidth;
+  btn.classList.add('spinning');
+  await detectJob();
+});
 
 async function detectJob() {
   let tab;
@@ -271,30 +347,30 @@ async function detectJob() {
     const [t] = await chrome.tabs.query({ active: true, currentWindow: true });
     tab = t;
   } catch {
-    setStatus('Ready', false);
+    setStatus('Ready', 'idle');
     return;
   }
 
   if (!tab || !tab.url || !tab.url.includes('linkedin.com/jobs')) {
-    setStatus('Not on LinkedIn', false);
+    currentJobData = null;
+    $('jobBanner').classList.remove('detected');
     $('jobTitle').textContent = 'Not on LinkedIn Jobs';
-    $('jobBanner').querySelector('.job-banner-sub').textContent = 'Open any LinkedIn job page to analyze';
+    $('jobSub').textContent = 'Open any linkedin.com/jobs page to scan';
     $('btnAnalyze').disabled = true;
+    setStatus('Idle', 'idle');
     return;
   }
 
-  // Method 1: Send message to content script
+  // Method 1: Message content script
   try {
     const data = await chrome.tabs.sendMessage(tab.id, { type: 'GET_JOB_DATA' });
     if (data && (data.title || data.description)) {
       setJobDetected(data);
       return;
     }
-  } catch (e) {
-    console.log('sendMessage failed, trying executeScript fallback');
-  }
+  } catch {}
 
-  // Method 2: Inject script directly
+  // Method 2: Inject direct scraper
   try {
     const [result] = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
@@ -313,7 +389,7 @@ async function detectJob() {
           'h1.t-20',
           '.topcard__title',
           '.jobs-unified-top-card__job-title',
-          'h1'
+          'h1',
         ]);
         const company = query([
           '.job-details-jobs-unified-top-card__company-name a',
@@ -321,7 +397,7 @@ async function detectJob() {
           '.job-details-jobs-unified-top-card__primary-description-container a',
           '.topcard__org-name-link',
           '.jobs-unified-top-card__company-name',
-          'a[data-tracking-control-name="public_jobs_topcard-org-name"]'
+          'a[data-tracking-control-name="public_jobs_topcard-org-name"]',
         ]);
         let description = query([
           '#job-details',
@@ -331,7 +407,7 @@ async function detectJob() {
           '.jobs-description',
           'article[class*="description"]',
           '.jobs-description-content',
-          '.description__text'
+          '.description__text',
         ]);
         if (!description) {
           const rightPane = document.querySelector('.jobs-search__job-details, .job-view-layout');
@@ -341,7 +417,7 @@ async function detectJob() {
         return {
           title: title || 'Job Posting',
           company: company || 'LinkedIn',
-          description: description || title
+          description: description || title,
         };
       },
     });
@@ -349,276 +425,356 @@ async function detectJob() {
       setJobDetected(result.result);
       return;
     }
-  } catch (e) {
-    console.log('executeScript failed:', e.message);
+  } catch {}
+
+  // Method 3: Page title fallback
+  if (tab.title && tab.title.includes('|')) {
+    const first = tab.title.split('|')[0].trim();
+    if (first) {
+      setJobDetected({
+        title: first,
+        company: 'LinkedIn',
+        description: first,
+      });
+      return;
+    }
   }
 
-  // Method 3: Title fallback
-  if (tab.title && tab.title.includes('|') && tab.url.includes('linkedin.com/jobs')) {
-    const parts = tab.title.split('|');
-    setJobDetected({
-      title: parts[0].trim(),
-      company: 'LinkedIn',
-      description: parts[0].trim(),
-    });
-    setStatus('Job detected', true);
-    return;
-  }
-
-  setStatus('Refresh tab & reopen', false);
+  currentJobData = null;
+  $('jobBanner').classList.remove('detected');
+  $('jobTitle').textContent = 'Job details not ready';
+  $('jobSub').textContent = 'Refresh the LinkedIn tab and click scan';
+  $('btnAnalyze').disabled = true;
+  setStatus('Refresh', 'idle');
 }
 
 function setJobDetected(data) {
   currentJobData = data;
-  const banner = $('jobBanner');
-  banner.classList.add('detected');
-  $('jobTitle').textContent = data.title || 'Job detected';
-  banner.querySelector('.job-banner-sub').textContent = data.company || 'LinkedIn';
+  $('jobBanner').classList.add('detected');
+  $('jobTitle').textContent = data.title || 'Job Posting';
+  $('jobSub').textContent = data.company || 'LinkedIn';
   $('btnAnalyze').disabled = false;
-  setStatus('Job ready', true);
+  setStatus('Ready', 'active');
 }
 
-function setStatus(text, active) {
+function setStatus(text, state) {
   const pill = $('statusPill');
   $('statusText').textContent = text;
-  pill.className = 'status-pill' + (active ? ' active' : '');
+  pill.className = 'status-pill' + (state === 'active' ? ' active' : state === 'offline' ? ' offline' : '');
 }
 
 // ══════════════════════════════════════════════════════════════
-// ANALYSIS
+// LOADER HELPERS
+// ══════════════════════════════════════════════════════════════
+function startLoader() {
+  stopLoader();
+  $('loader').hidden = false;
+  $('loaderTime').textContent = '0.0s';
+  $('loaderStep').textContent = 'Parsing job requirements and resume structure…';
+  $('loaderBarFill').style.width = '18%';
+
+  const start = performance.now();
+  loaderTimer = setInterval(() => {
+    $('loaderTime').textContent = ((performance.now() - start) / 1000).toFixed(1) + 's';
+  }, 100);
+
+  const stages = [
+    { ms: 1100, pct: '42%', text: 'Mapping matched, missing, and bonus competencies…' },
+    { ms: 2600, pct: '68%', text: 'Scoring fit with GPT-OSS 120B (Full Audit)…' },
+    { ms: 4400, pct: '86%', text: 'Drafting prioritized action recommendations…' },
+  ];
+  loaderStepTimers = stages.map((st) =>
+    setTimeout(() => {
+      $('loaderBarFill').style.width = st.pct;
+      $('loaderStep').textContent = st.text;
+    }, st.ms)
+  );
+}
+
+function stopLoader() {
+  if (loaderTimer) {
+    clearInterval(loaderTimer);
+    loaderTimer = null;
+  }
+  loaderStepTimers.forEach(clearTimeout);
+  loaderStepTimers = [];
+  $('loader').hidden = true;
+}
+
+// ══════════════════════════════════════════════════════════════
+// ANALYSIS (strictly locked to GPT-OSS 120B + Full Audit)
 // ══════════════════════════════════════════════════════════════
 $('btnAnalyze').addEventListener('click', runAnalysis);
 $('btnReanalyze').addEventListener('click', runAnalysis);
 
 async function runAnalysis() {
-  const { resumeText, apiUrl, model, depth } = await chrome.storage.local.get(['resumeText', 'apiUrl', 'model', 'depth']);
+  const { resumeText, apiUrl } = await chrome.storage.local.get(['resumeText', 'apiUrl']);
+  const baseUrl = normalizeUrl(apiUrl, API_DEFAULT);
 
   if (!resumeText) {
-    showError('errorBox', 'No resume found. Please upload your resume in the "My Resume" tab.');
+    showError('errorBox', 'No resume saved yet. Upload your PDF in the Resume tab.');
     switchTab('resume');
     return;
   }
   if (!currentJobData) {
-    showError('errorBox', 'No job detected. Navigate to a LinkedIn job page first.');
+    showError('errorBox', 'No LinkedIn job detected. Open a job posting and click scan.');
     return;
   }
 
   $('errorBox').hidden = true;
   $('results').hidden = true;
-  $('loader').hidden = false;
+  $('emptyHint').hidden = true;
   $('btnAnalyze').disabled = true;
-  setStatus('Analyzing...', true);
+  setStatus('Scanning', 'active');
+  startLoader();
 
   try {
-    const res = await fetch((apiUrl || API_DEFAULT) + '/api/analyze', {
+    const res = await fetch(`${baseUrl}/api/analyze`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         job_description: currentJobData.description || currentJobData.title,
         resume_text: resumeText,
-        model: model || 'llama-3.3-70b-versatile',
-        depth: depth || 'Standard',
+        model: LOCKED_MODEL,
+        depth: LOCKED_DEPTH,
         temperature: 0.1,
       }),
     });
-    const data = await res.json();
-
-    $('loader').hidden = true;
+    const data = await res.json().catch(() => null);
+    stopLoader();
     $('btnAnalyze').disabled = false;
 
-    if (data.success) {
+    if (res.ok && data?.success && data?.result) {
+      lastResult = data.result;
       renderResults(data.result);
-      setStatus('Analyzed', true);
+      setStatus('Analyzed', 'active');
     } else {
-      showError('errorBox', data.error || 'Analysis failed. Please check your GROQ API key.');
-      setStatus('Error', false);
+      showError('errorBox', data?.error || data?.detail || `Analysis failed (HTTP ${res.status}).`);
+      setStatus('Error', 'offline');
     }
-  } catch (err) {
-    $('loader').hidden = true;
+  } catch {
+    stopLoader();
     $('btnAnalyze').disabled = false;
-    showError('errorBox', 'Cannot reach backend server. Please try again in a moment.');
-    setStatus('Offline', false);
+    showError('errorBox', `Cannot reach backend at ${baseUrl}. Check Settings.`);
+    setStatus('Offline', 'offline');
   }
 }
 
 // ══════════════════════════════════════════════════════════════
-// RESULTS RENDERING with animations
+// RESULTS RENDERING (44-tick SVG segmented dial + safe DOM)
 // ══════════════════════════════════════════════════════════════
 function renderResults(r) {
-  const pct     = Number(r.overall_match_percentage) || 0;
+  const pct = Math.min(100, Math.max(0, Math.round(Number(r.overall_match_percentage) || 0)));
   const matched = parseList(r.skills_matched);
   const missing = parseList(r.skills_missing);
-  const extra   = parseList(r.skills_extra);
-  const recs    = parseList(r.specific_recommendations);
+  const extra = parseList(r.skills_extra);
+  const recs = parseList(r.specific_recommendations);
 
-  // Animate score ring
-  animateScoreRing(pct);
+  // Verdict badge aligned with ScoreOverview.jsx
+  const verdictText = pct >= 80 ? 'Strong Match' : pct >= 60 ? 'Moderate Match' : 'Needs Work';
+  const verdictPill = $('verdictPill');
+  verdictPill.textContent = verdictText;
+  verdictPill.className = 'verdict-pill' + (pct >= 80 ? '' : pct >= 60 ? ' mid' : ' low');
+  $('scoreVerdict').textContent = pct >= 80 ? 'Strong' : pct >= 60 ? 'Fair' : 'Gap';
+  $('scoreProb').textContent = `Selection odds: ${r.selection_probability || 'Moderate'}`;
 
-  // Animate stat numbers with stagger
-  setTimeout(() => animateNum($('statMatched').querySelector('.stat-val'), matched.length), 200);
-  setTimeout(() => animateNum($('statMissing').querySelector('.stat-val'), missing.length), 350);
-  setTimeout(() => animateNum($('statExtra').querySelector('.stat-val'),   extra.length),   500);
+  // Segmented 44-tick SVG dial
+  drawSegmentedDial(pct);
+  animateCountup($('scoreNum'), pct, '%');
 
-  // Render staggered chips
-  renderChips('chipsMatched', matched, 'matched');
-  renderChips('chipsMissing', missing, 'missing');
+  // KPI strip
+  animateCountup($('statMatchedVal'), matched.length, '');
+  animateCountup($('statMissingVal'), missing.length, '');
+  animateCountup($('statExtraVal'), extra.length, '');
 
-  // Recommendations
+  // Safe DOM chip rendering (zero innerHTML injection)
+  renderChips('chipsMissing', missing, 'missing', 14);
+  renderChips('chipsMatched', matched, 'matched', 14);
+  $('matchedCountLabel').textContent = `${matched.length} total`;
+
+  if (extra.length) {
+    $('sectionExtra').hidden = false;
+    renderChips('chipsExtra', extra, 'extra', 10);
+    $('extraCountLabel').textContent = `${extra.length} total`;
+  } else {
+    $('sectionExtra').hidden = true;
+  }
+
+  // Editorial numbered recommendations (safe textContent)
   const recList = $('recList');
-  recList.innerHTML = '';
-  recs.slice(0, 4).forEach((r, i) => {
-    const el = document.createElement('div');
-    el.className = 'rec-item';
-    el.style.animationDelay = (0.15 + i * 0.1) + 's';
-    el.innerHTML = '<span class="rec-num">' + (i + 1) + '</span><span>' + r + '</span>';
-    recList.appendChild(el);
+  recList.textContent = '';
+  recs.slice(0, 4).forEach((text, idx) => {
+    const li = document.createElement('li');
+    li.className = 'rec-item';
+
+    const num = document.createElement('span');
+    num.className = 'rec-num';
+    num.textContent = String(idx + 1).padStart(2, '0');
+
+    const body = document.createElement('span');
+    body.textContent = text;
+
+    li.appendChild(num);
+    li.appendChild(body);
+    recList.appendChild(li);
   });
-  $('sectionRec').style.display = recs.length ? 'block' : 'none';
+  $('sectionRec').hidden = recs.length === 0;
 
   $('results').hidden = false;
+}
 
-  // Confetti for high scores!
-  if (pct >= 80) {
-    setTimeout(fireConfetti, 600);
+function drawSegmentedDial(pct) {
+  const svg = $('dialSvg');
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  svg.textContent = '';
+
+  const totalTicks = 44;
+  const activeTicks = Math.round((pct / 100) * totalTicks);
+  const cx = 74;
+  const cy = 74;
+  const rInner = 52;
+  const rOuter = 64;
+
+  for (let i = 0; i < totalTicks; i++) {
+    const angleDeg = -90 + (i * 360) / totalTicks;
+    const rad = (angleDeg * Math.PI) / 180;
+    const x1 = cx + rInner * Math.cos(rad);
+    const y1 = cy + rInner * Math.sin(rad);
+    const x2 = cx + rOuter * Math.cos(rad);
+    const y2 = cy + rOuter * Math.sin(rad);
+
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('x1', x1.toFixed(2));
+    line.setAttribute('y1', y1.toFixed(2));
+    line.setAttribute('x2', x2.toFixed(2));
+    line.setAttribute('y2', y2.toFixed(2));
+    line.setAttribute('stroke-linecap', 'round');
+    line.setAttribute('stroke-width', i < activeTicks ? '3.4' : '2.2');
+    line.setAttribute('stroke', i < activeTicks ? (pct >= 60 ? '#2563eb' : '#0a0d14') : '#e6e8ec');
+    svg.appendChild(line);
   }
 }
 
-// ── Score Ring Animation ──
-function animateScoreRing(pct) {
-  const ring = $('scoreRingFill');
-  const circumference = 2 * Math.PI * 50; // r=50
-  const offset = circumference - (pct / 100) * circumference;
-
-  // Set gradient color based on score
-  if (pct >= 80) {
-    ring.style.stroke = 'url(#scoreGradGreen)';
-  } else if (pct >= 60) {
-    ring.style.stroke = 'url(#scoreGradAmber)';
-  } else {
-    ring.style.stroke = 'url(#scoreGradRed)';
-  }
-
-  // Reset then animate
-  ring.style.strokeDasharray = circumference;
-  ring.style.strokeDashoffset = circumference;
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      ring.style.strokeDashoffset = offset;
-    });
-  });
-
-  // Countup the percentage number
-  animateCountup($('scoreNum'), pct);
-}
-
-// ── Smooth countup ──
-function animateCountup(el, end) {
-  const duration = 1000;
+function animateCountup(el, end, suffix) {
+  const duration = 680;
   const start = performance.now();
-  const easeOut = t => 1 - Math.pow(1 - t, 3);
+  const easeOut = (t) => 1 - Math.pow(1 - t, 3);
 
   function tick(now) {
-    const elapsed = now - start;
-    const progress = Math.min(elapsed / duration, 1);
-    const current = Math.round(easeOut(progress) * end);
-    el.textContent = current + '%';
-    if (progress < 1) requestAnimationFrame(tick);
+    const p = Math.min((now - start) / duration, 1);
+    el.textContent = Math.round(easeOut(p) * end) + suffix;
+    if (p < 1) requestAnimationFrame(tick);
   }
   requestAnimationFrame(tick);
 }
 
-// ── Staggered chip rendering ──
-function renderChips(containerId, list, type) {
+function renderChips(containerId, list, type, limit) {
   const el = $(containerId);
+  el.textContent = '';
+
   if (!list.length) {
-    el.innerHTML = '<span style="font-size:.72rem;color:var(--text-3)">None detected</span>';
+    const empty = document.createElement('span');
+    empty.className = 'chip-empty';
+    empty.textContent = 'None detected';
+    el.appendChild(empty);
     return;
   }
-  el.innerHTML = list.slice(0, 12).map((s, i) =>
-    `<span class="chip ${type}" style="animation-delay:${(i * 0.04).toFixed(2)}s">${s}</span>`
-  ).join('');
+
+  list.slice(0, limit).forEach((skill) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `chip ${type}`;
+    btn.textContent = skill;
+    btn.title = 'Click to copy';
+    btn.addEventListener('click', () => copyText(skill, `Copied "${skill}"`));
+    el.appendChild(btn);
+  });
 }
 
-// ── Stat number animation ──
-function animateNum(el, end) {
-  if (end === 0) { el.textContent = '0'; return; }
-  let n = 0;
-  const step = () => {
-    n = Math.min(n + Math.ceil(end / 10), end);
-    el.textContent = n;
-    if (n < end) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
-}
+// ── Copy Summary & Open Web App ──────────────────────────────
+$('btnCopySummary').addEventListener('click', () => {
+  if (!lastResult) return;
+  const pct = Number(lastResult.overall_match_percentage) || 0;
+  const matched = parseList(lastResult.skills_matched);
+  const missing = parseList(lastResult.skills_missing);
+  const extra = parseList(lastResult.skills_extra);
+  const recs = parseList(lastResult.specific_recommendations);
 
-// ══════════════════════════════════════════════════════════════
-// CONFETTI BURST 🎉
-// ══════════════════════════════════════════════════════════════
-function fireConfetti() {
-  const container = document.createElement('div');
-  container.className = 'confetti-container';
-  document.body.appendChild(container);
+  const md = [
+    `# ${currentJobData?.title || 'Job Match'} — ${pct}%`,
+    currentJobData?.company ? `Company: ${currentJobData.company}` : '',
+    `Engine: GPT-OSS 120B · Full Audit`,
+    `Selection Odds: ${lastResult.selection_probability || 'N/A'}`,
+    '',
+    `## Matched (${matched.length})`,
+    matched.map((s) => `- ${s}`).join('\n') || '_None_',
+    '',
+    `## Missing (${missing.length})`,
+    missing.map((s) => `- ${s}`).join('\n') || '_None_',
+    '',
+    `## Bonus (${extra.length})`,
+    extra.map((s) => `- ${s}`).join('\n') || '_None_',
+    '',
+    `## Recommendations`,
+    recs.map((r, i) => `${i + 1}. ${r}`).join('\n') || '_None_',
+  ]
+    .filter((line) => line !== undefined)
+    .join('\n');
 
-  const colors = ['#7c3aed', '#06b6d4', '#ec4899', '#34d399', '#fbbf24', '#f87171'];
-  const count = 35;
+  copyText(md, 'Copied summary');
+});
 
-  for (let i = 0; i < count; i++) {
-    const piece = document.createElement('div');
-    piece.className = 'confetti-piece';
-    piece.style.left = Math.random() * 100 + '%';
-    piece.style.background = colors[Math.floor(Math.random() * colors.length)];
-    piece.style.setProperty('--fall-duration', (1.5 + Math.random() * 2) + 's');
-    piece.style.setProperty('--fall-delay', (Math.random() * 0.5) + 's');
-    piece.style.setProperty('--spin', (360 + Math.random() * 720) + 'deg');
-    piece.style.width = (4 + Math.random() * 5) + 'px';
-    piece.style.height = (4 + Math.random() * 5) + 'px';
-    piece.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
-    container.appendChild(piece);
+$('btnOpenWeb').addEventListener('click', async () => {
+  const { webUrl } = await chrome.storage.local.get('webUrl');
+  const target = `${normalizeUrl(webUrl, WEB_DEFAULT)}/analyze`;
+  if (chrome.tabs?.create) {
+    chrome.tabs.create({ url: target });
+  } else {
+    window.open(target, '_blank');
   }
+});
 
-  // Cleanup after animation
-  setTimeout(() => container.remove(), 3500);
+async function copyText(text, successMsg) {
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(successMsg);
+  } catch {
+    showToast('Clipboard unavailable');
+  }
 }
 
-// ══════════════════════════════════════════════════════════════
-// TOAST NOTIFICATIONS
-// ══════════════════════════════════════════════════════════════
-function showToast(message, type = 'success') {
-  const existing = document.querySelector('.toast');
-  if (existing) existing.remove();
+// ── Error & Toast ────────────────────────────────────────────
+function showError(id, msg) {
+  const textEl = $(id + 'Text');
+  if (textEl) textEl.textContent = msg;
+  else $(id).textContent = msg;
+  $(id).hidden = false;
+}
+
+function showToast(message) {
+  const slot = $('toastSlot');
+  slot.textContent = '';
 
   const toast = document.createElement('div');
-  toast.className = `toast ${type}`;
+  toast.className = 'toast';
   toast.textContent = message;
-  document.body.appendChild(toast);
+  slot.appendChild(toast);
 
   requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      toast.classList.add('show');
-    });
+    requestAnimationFrame(() => toast.classList.add('show'));
   });
 
-  setTimeout(() => {
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
     toast.classList.remove('show');
-    setTimeout(() => toast.remove(), 400);
-  }, 2500);
-}
-
-// ══════════════════════════════════════════════════════════════
-// ERROR DISPLAY
-// ══════════════════════════════════════════════════════════════
-function showError(id, msg) {
-  const el = $(id);
-  el.textContent = msg;
-  el.hidden = false;
+    setTimeout(() => { slot.textContent = ''; }, 200);
+  }, 2100);
 }
 
 // ══════════════════════════════════════════════════════════════
 // INIT
 // ══════════════════════════════════════════════════════════════
 (async () => {
-  // Ensure overlay and loader are hidden
   $('onboardingOverlay').hidden = true;
   $('loader').hidden = true;
 

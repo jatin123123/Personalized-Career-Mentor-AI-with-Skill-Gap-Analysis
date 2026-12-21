@@ -64,7 +64,7 @@ export function ExtensionModal({ open, onClose, onNotify }) {
                     Chrome Extension
                   </h2>
                   <p className="text-xs text-slate-500">
-                    Manifest V3 · Local storage · Free
+                    Manifest V3 · GPT-OSS 120B · Full Audit
                   </p>
                 </div>
               </div>

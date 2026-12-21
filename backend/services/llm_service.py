@@ -5,7 +5,7 @@ from langchain_core.prompts import PromptTemplate
 from langchain_core.output_parsers import JsonOutputParser
 from langchain_core.messages import HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
-from models.schemas import AnalysisResult
+from models.schemas import AnalysisResult, LOCKED_DEPTH, LOCKED_MODEL
 
 # On Azure/cloud, GROQ_API_KEY is set as an App Setting (environment variable).
 # Locally, it's read from backend/.env via python-dotenv (loaded in __init__ or startup).
@@ -43,8 +43,8 @@ CRITICAL RULES:
    - Return strictly valid JSON following the schema. Array fields must be JSON arrays of strings (e.g. ["Python", "PyTorch", "Azure AI Foundry"])."""
 
 _PROMPT = PromptTemplate(
-    input_variables=["job_description", "resume_text", "format_instructions", "depth"],
-    template="""Perform an in-depth {depth}-level resume-to-job matching analysis.
+    input_variables=["job_description", "resume_text", "format_instructions"],
+    template="""Perform a comprehensive Full Audit resume-to-job matching analysis.
 
 Target Job Description:
 {job_description}
@@ -58,19 +58,26 @@ JSON Schema Instructions:
 Remember:
 - `skills_missing` must ONLY include skills/tools that are directly relevant to or required by the target job.
 - `specific_recommendations` must be an array of complete, insightful recommendations addressing the actual gaps.
+- Provide thorough strengths, improvement areas, actionable recommendations, and targeted interview preparation questions.
 - Return ONLY valid JSON."""
 )
 
 
-def run_analysis(job_description: str, resume_text: str, model: str, depth: str, temperature: float) -> dict:
-    """Call Groq LLM and parse the structured analysis result."""
-    llm = ChatGroq(api_key=GROQ_API_KEY, model=model or "openai/gpt-oss-120b", temperature=temperature)
+def run_analysis(
+    job_description: str,
+    resume_text: str,
+    temperature: float = 0.1,
+    model: str = LOCKED_MODEL,
+    depth: str = LOCKED_DEPTH,
+) -> dict:
+    """Call Groq LLM locked to GPT-OSS 120B in Comprehensive (Full Audit) mode."""
+    clamped_temp = max(0.0, min(1.0, float(temperature)))
+    llm = ChatGroq(api_key=GROQ_API_KEY, model=LOCKED_MODEL, temperature=clamped_temp)
 
     human_msg = HumanMessage(content=_PROMPT.format(
         job_description=job_description,
         resume_text=resume_text,
         format_instructions=_format_instructions,
-        depth=depth or "Standard",
     ))
 
     response = llm.invoke([SystemMessage(content=_SYSTEM_MSG), human_msg])

@@ -25,7 +25,7 @@ export function FileUpload({
   };
 
   return (
-    <div className="w-full">
+    <div className="h-full w-full">
       <motion.div
         role="button"
         tabIndex={0}
@@ -48,7 +48,7 @@ export function FileUpload({
         }}
         whileHover="hover"
         className={cn(
-          'group relative flex min-h-[212px] w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed px-6 py-8 text-center transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40',
+          'group relative flex h-full min-h-[268px] w-full cursor-pointer flex-col items-center justify-center overflow-hidden rounded-xl border border-dashed px-6 py-8 text-center transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40',
           dragOver
             ? 'border-blue-500 bg-blue-50/60'
             : 'border-slate-300 bg-slate-50/70 hover:border-blue-400 hover:bg-slate-50'

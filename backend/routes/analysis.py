@@ -1,5 +1,5 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from models.schemas import AnalyzeRequest, AnalyzeResponse, UploadResumeResponse
+from models.schemas import AnalyzeRequest, AnalyzeResponse, UploadResumeResponse, LOCKED_DEPTH, LOCKED_MODEL
 from services.llm_service import run_analysis
 from utils.pdf_parser import extract_text_from_pdf
 
@@ -8,18 +8,26 @@ router = APIRouter()
 
 @router.post("/analyze", response_model=AnalyzeResponse)
 async def analyze(request: AnalyzeRequest):
-    """Run full resume-vs-JD analysis using the Groq LLM."""
+    """Run Full Audit resume-vs-JD analysis locked to GPT-OSS 120B."""
     try:
         result = run_analysis(
             job_description=request.job_description,
             resume_text=request.resume_text,
-            model=request.model,
-            depth=request.depth,
             temperature=request.temperature,
         )
-        return AnalyzeResponse(success=True, result=result)
+        return AnalyzeResponse(
+            success=True,
+            result=result,
+            model=LOCKED_MODEL,
+            depth=LOCKED_DEPTH,
+        )
     except Exception as e:
-        return AnalyzeResponse(success=False, error=str(e))
+        return AnalyzeResponse(
+            success=False,
+            error=str(e),
+            model=LOCKED_MODEL,
+            depth=LOCKED_DEPTH,
+        )
 
 
 

@@ -2,11 +2,15 @@ from pydantic import BaseModel, Field
 from typing import Optional, List, Union
 
 
+LOCKED_MODEL = "openai/gpt-oss-120b"
+LOCKED_DEPTH = "Comprehensive"
+
+
 class AnalyzeRequest(BaseModel):
     job_description: str
     resume_text: str
-    model: str = "openai/gpt-oss-120b"
-    depth: str = "Standard"
+    model: str = LOCKED_MODEL
+    depth: str = LOCKED_DEPTH
     temperature: float = 0.1
 
 
@@ -29,6 +33,8 @@ class AnalyzeResponse(BaseModel):
     success: bool
     result: Optional[AnalysisResult] = None
     error: Optional[str] = None
+    model: str = LOCKED_MODEL
+    depth: str = LOCKED_DEPTH
 
 
 class UploadResumeResponse(BaseModel):

@@ -1,17 +1,16 @@
 // background.js — Service worker
-// Badge indicator + inject content script on LinkedIn job pages
+// Electric-blue badge indicator + re-inject content script on LinkedIn job pages
 
 const JOB_PATTERN = /linkedin\.com\/jobs\//;
 
-// Show badge when user is on LinkedIn jobs
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status !== 'complete' || !tab.url) return;
 
   if (JOB_PATTERN.test(tab.url)) {
     chrome.action.setBadgeText({ text: ' ', tabId });
-    chrome.action.setBadgeBackgroundColor({ color: '#635bff', tabId });
+    chrome.action.setBadgeBackgroundColor({ color: '#2563eb', tabId });
 
-    // Re-inject content script if needed (handles SPA navigation)
+    // Re-inject content script for LinkedIn SPA route transitions
     chrome.scripting.executeScript({
       target: { tabId },
       files: ['content.js'],

@@ -1,30 +1,22 @@
-# Resume Matcher — Chrome Extension
+# Resume Matcher — Chrome Extension (v2.0)
 
-A Chrome extension that auto-detects LinkedIn job postings and instantly analyses them against your saved resume using your local AI backend.
+A Chrome extension (Manifest V3) that auto-detects LinkedIn job postings and scores them against your saved PDF resume using **GPT-OSS 120B** in **Full Audit** mode.
 
-## Features
+## Highlights
 
-- 🔍 **Auto-detects** LinkedIn job pages and scrapes the job description
-- 📄 **Stores your resume** permanently in the extension (upload once, use forever)
-- ⚡ **One-click analysis** — just click the extension icon on any LinkedIn job
-- 📊 **Results in seconds** — match score, matched/missing skills, top recommendations
-- ⚙️ **Configurable** — choose AI model, analysis depth, and backend URL
-- 🔔 **Badge indicator** — purple dot on the icon when you're on a job page
+- **Minimal UI aligned with the web app** — crisp white canvas, rich ink typography, hairline dividers, and electric blue accents
+- **Single locked engine** — always runs `openai/gpt-oss-120b` in **Full Audit** (`Comprehensive`) mode
+- **Segmented dial & unified KPI strip** — view Match Score, Matched, Missing, and Bonus counts at a glance
+- **Click-to-copy skills & Markdown summary** — copy any missing/matched skill pill or the full summary in one click
+- **Resume vault** — upload your PDF once (up to 10 MB); stored locally in `chrome.storage.local`
+- **Live connection check** — quick Cloud / Local (`:8001`) presets and a **Test** button inside Settings
+- **Blue toolbar badge** — subtle `#2563eb` indicator when browsing LinkedIn Jobs
 
 ---
 
 ## Setup
 
-### Step 1 — Generate Icons
-
-Open `generate-icons.html` in your browser (double-click it). It will auto-download:
-- `icon16.png`
-- `icon48.png`  
-- `icon128.png`
-
-Move all three files into the `extension/icons/` folder.
-
-### Step 2 — Start the Backend
+### 1. Start the Backend (optional for local dev)
 
 ```powershell
 cd backend
@@ -32,83 +24,44 @@ pip install -r requirements.txt
 uvicorn main:app --reload --port 8001
 ```
 
-Make sure your `backend/.env` has `GROQ_API_KEY=your_key_here`.
+Make sure `backend/.env` defines `GROQ_API_KEY`.
 
-### Step 3 — Load the Extension in Chrome
+### 2. Load the Extension in Chrome
 
-1. Open Chrome and go to `chrome://extensions/`
-2. Enable **Developer mode** (top-right toggle)
-3. Click **"Load unpacked"**
-4. Select the `extension/` folder from this project
-5. The extension icon will appear in your toolbar
+1. Open `chrome://extensions/`
+2. Enable **Developer mode** (top right)
+3. Click **Load unpacked** and select the `extension/` folder
 
-### Step 4 — Upload Your Resume
+### 3. Upload Your Resume & Analyze
 
-1. Click the extension icon
-2. Go to the **"My Resume"** tab
-3. Upload your PDF resume — it's stored permanently in the extension
-
-### Step 5 — Analyze Jobs
-
-1. Go to any LinkedIn job posting: `linkedin.com/jobs/view/...`
-2. Click the extension icon
-3. The job title auto-detects
-4. Click **"Analyze This Job"**
-5. Get instant results!
-
----
-
-## Extension File Structure
-
-```
-extension/
-├── manifest.json       # Chrome extension config
-├── popup.html          # Popup UI (3 tabs: Analyze, My Resume, Settings)
-├── popup.css           # Premium glassmorphic styles
-├── popup.js            # All popup logic — tabs, upload, analysis, results
-├── background.js       # Service worker — badge indicator on job pages
-├── content.js          # Content script injected into LinkedIn pages
-├── generate-icons.html # Open in browser to generate PNG icons
-└── icons/
-    ├── icon16.png      # (generate with generate-icons.html)
-    ├── icon48.png
-    └── icon128.png
-```
+1. Click the extension icon and open the **Resume** tab
+2. Upload your PDF resume (stored locally in Chrome)
+3. Open any posting on `linkedin.com/jobs/...`
+4. Click **Analyze This Job** for a GPT-OSS 120B Full Audit
 
 ---
 
 ## Settings
 
-Inside the extension's **Settings** tab:
-
-| Setting | Default | Description |
+| Setting | Default | Notes |
 |---|---|---|
-| Backend URL | `http://localhost:8001` | URL of your FastAPI backend |
-| AI Model | `llama-3.3-70b-versatile` | Groq model to use |
-| Analysis Depth | `Standard` | Quick / Standard / Deep / Comprehensive |
+| Backend API URL | `https://career-mentor-api-jatin.azurewebsites.net` | Use `Local :8001` preset for local dev |
+| Web Analyzer URL | `https://career-mentor-ai.vercel.app` | Target for the **Full App** button (`Local :3000` preset available) |
+| Model | `openai/gpt-oss-120b` (locked) | GPT-OSS 120B |
+| Analysis Mode | `Full Audit` (locked) | Comprehensive depth |
 
 ---
 
-## How LinkedIn Scraping Works
+## Regenerating Icons
 
-When you're on a LinkedIn job page, the extension uses `chrome.scripting.executeScript` to read the job title, company name, and full job description from the DOM. It targets multiple CSS selectors to handle LinkedIn's different page layouts.
+```powershell
+python extension/create_icons.py
+```
 
-The scraped job description is sent to your local backend's `/api/analyze` endpoint along with your stored resume text.
+Generates crisp anti-aliased `icon16.png`, `icon48.png`, and `icon128.png` in `extension/icons/`.
 
 ---
 
 ## Privacy
 
-- Your resume is stored **locally** in Chrome's extension storage (`chrome.storage.local`) — never uploaded anywhere except your own backend
-- The backend is **local** — your data never leaves your machine (unless you change the backend URL to a remote server)
-
----
-
-## Troubleshooting
-
-| Problem | Fix |
-|---|---|
-| "Cannot reach backend" | Make sure `uvicorn` is running on port 8001 |
-| "No job detected" | Make sure you're on a `linkedin.com/jobs/view/...` page, not search |
-| "Could not extract PDF" | Try a text-based PDF (not a scanned image) |
-| Icons missing | Run `generate-icons.html` in your browser and move files to `icons/` |
+- Your resume text is stored locally in `chrome.storage.local` and is sent only to your configured Backend API URL during PDF extraction and analysis.
