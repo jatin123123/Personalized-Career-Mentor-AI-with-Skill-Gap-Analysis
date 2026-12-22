@@ -1,16 +1,15 @@
-# Resume Matcher — Chrome Extension (v2.0)
+# Resume Matcher — Chrome Extension (v2.1)
 
-A Chrome extension (Manifest V3) that auto-detects LinkedIn job postings and scores them against your saved PDF resume using **GPT-OSS 120B** in **Full Audit** mode.
+A Chrome extension (Manifest V3) that analyzes LinkedIn, JSON-LD job boards (Indeed, Greenhouse, Lever, Workday, Naukri, Glassdoor), or manually pasted job descriptions against your saved resume using **GPT-OSS 120B** in **Full Audit** mode.
 
 ## Highlights
 
-- **Minimal UI aligned with the web app** — crisp white canvas, rich ink typography, hairline dividers, and electric blue accents
+- **Works everywhere** — auto-scrapes LinkedIn (`*.linkedin.com/jobs/*`), reads JSON-LD `JobPosting` schema on major job boards, captures active page text on manual scan click, and includes a **Paste JD** drawer for any site
+- **Persistent results** — analysis reports stay saved in `chrome.storage.local` even if you close the popup
+- **Flexible Resume Vault** — upload a PDF (up to 10 MB) **or** paste plain resume text directly
 - **Single locked engine** — always runs `openai/gpt-oss-120b` in **Full Audit** (`Comprehensive`) mode
-- **Segmented dial & unified KPI strip** — view Match Score, Matched, Missing, and Bonus counts at a glance
-- **Click-to-copy skills & Markdown summary** — copy any missing/matched skill pill or the full summary in one click
-- **Resume vault** — upload your PDF once (up to 10 MB); stored locally in `chrome.storage.local`
-- **Live connection check** — quick Cloud / Local (`:8001`) presets and a **Test** button inside Settings
-- **Blue toolbar badge** — subtle `#2563eb` indicator when browsing LinkedIn Jobs
+- **Segmented dial & unified KPI strip** — Match Score, Matched, Missing, Bonus, numbered recommendations, click-to-copy skills, Markdown summary copy, and **Full App** link
+- **Live connection check** — auto-checks backend health in Settings with Cloud / Local (`:8001` / `:3000`) presets
 
 ---
 
