@@ -44,3 +44,20 @@ Thumbs.db
 # ── Test / Temp files ────────────────────────────────────────────
 *.pdf
 uploaded_resume.pdf
+
+# ── Presentations, Synopsis & Extracted Assets ───────────────────
+.codex-build/
+.tmp_synopsis/*
+!.tmp_synopsis/*.py
+deliverables/
+extracted_logos/
+output/
+ppt_assets/
+preview_slides/
+*.pptx
+all_metrics_cleaned.txt
+page_*_text.txt
+
+# ── Local QA & Deployment Artifacts ──────────────────────────────
+frontend/qa-screens/
+backend-deploy.zip
